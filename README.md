@@ -25,6 +25,10 @@ On Ubuntu 26.04:
 sudo apt install python3-pyside6.qtwidgets flatpak polkitd pkexec
 ```
 
+## Configuration
+
+System paths, executable names, URLs, package names, GNOME extension IDs, and desktop settings panels are defined in `/etc/lumora-welcome/config.json`. Set `LUMORA_WELCOME_CONFIG` to use a different JSON file. Individual overrides remain available through `LUMORA_WELCOME_DATA`, `LUMORA_LAYOUT_IMAGE_DIR`, `LUMORA_LAYOUT_SCRIPT`, and `LUMORA_WELCOME_LOGO`.
+
 ## Install into the Lumora build environment
 
 From this directory:

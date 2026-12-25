@@ -1,0 +1,62 @@
+{
+  "app_id": "org.lumora.Welcome",
+  "paths": {
+    "data_file": "/usr/share/lumora-welcome/software.json",
+    "layout_image_dir": "/usr/share/lumora-welcome/layouts",
+    "layout_script": "/usr/bin/lumora-layout",
+    "state_dir": "~/.config/lumora-welcome",
+    "runtime_dir": null,
+    "layout_pending_file": null
+  },
+  "logos": [
+    "/usr/share/lumora-welcome/lumora-icon.png",
+    "/usr/share/lumora-welcome/logo.svg",
+    "/usr/share/lumora-welcome/logo.png",
+    "/usr/share/pixmaps/lumora-logo.svg"
+  ],
+  "urls": {
+    "flathub": "https://dl.flathub.org/repo/flathub.flatpakrepo",
+    "community": "https://projectlumora.com/blog/"
+  },
+  "commands": {
+    "pgrep": "pgrep",
+    "gnome_shell": "gnome-shell",
+    "dpkg_query": "dpkg-query",
+    "flatpak": "flatpak",
+    "snap": "snap",
+    "lspci": "lspci",
+    "gnome_extensions": "gnome-extensions",
+    "xdg_open": "xdg-open",
+    "gnome_control_center": "gnome-control-center",
+    "gnome_session_quit": "gnome-session-quit",
+    "pkexec": "pkexec",
+    "sh": "sh",
+    "apt_get": "apt-get",
+    "ubuntu_drivers": "ubuntu-drivers"
+  },
+  "system": {
+    "nvidia_pci_vendor": "0x10de",
+    "nvidia_pci_vendor_lspci": "10de:",
+    "nvidia_vendor_dir": "/sys/bus/pci/devices/*/vendor",
+    "proc_stat_shell_field": 19
+  },
+  "packages": {
+    "wine": "winehq-stable",
+    "ubuntu_drivers_common": "ubuntu-drivers-common"
+  },
+  "desktop": {
+    "settings_panels": ["gnome-appearance-panel", "appearance"]
+  },
+  "extensions": {
+    "dock": "dash-to-dock@micxgx.gmail.com",
+    "panel": "dash-to-panel@jderose9.github.com",
+    "arcmenu": "arcmenu@arcmenu.com",
+    "kiwi": "kiwi@kemma",
+    "kiwimenu": "kiwimenu@kemma",
+    "vitals": "Vitals@CoreCoding.com",
+    "emoji": "emoji-copy@felipeftn",
+    "simple": "simplepleasures@somepaulo.github.io",
+    "wobbly": "compiz-windows-effect@hermes83.github.com",
+    "magic": "compiz-alike-magic-lamp-effect@hermes83.github.com"
+  }
+}

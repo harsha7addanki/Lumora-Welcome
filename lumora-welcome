@@ -11,50 +11,164 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal, QObject
-from PySide6.QtGui import QAction, QIcon, QPixmap
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QFormLayout, QGridLayout, QHBoxLayout,
+    QApplication, QCheckBox, QFormLayout, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QScrollArea,
-    QSizePolicy, QSplitter, QStackedWidget, QTextEdit, QToolButton, QVBoxLayout,
+    QStackedWidget, QTextEdit, QToolButton, QVBoxLayout,
     QWidget,
 )
 
-APP_ID = "org.lumora.Welcome"
-DATA_FILE = os.environ.get("LUMORA_WELCOME_DATA", "/usr/share/lumora-welcome/software.json")
-LAYOUT_IMAGE_DIR = "/usr/share/lumora-welcome/layouts"
-EXTENSIONS = {
-    "dock": "dash-to-dock@micxgx.gmail.com",
-    "panel": "dash-to-panel@jderose9.github.com",
-    "arcmenu": "arcmenu@arcmenu.com",
-    "kiwi": "kiwi@kemma",
-    "kiwimenu": "kiwimenu@kemma",
-    "vitals": "Vitals@CoreCoding.com",
-    "emoji": "emoji-copy@felipeftn",
-    "simple": "simplepleasures@somepaulo.github.io",
-    "wobbly": "compiz-windows-effect@hermes83.github.com",
-    "magic": "compiz-alike-magic-lamp-effect@hermes83.github.com",
+DEFAULT_CONFIG = {
+    "app_id": "org.lumora.Welcome",
+    "paths": {
+        "data_file": "/usr/share/lumora-welcome/software.json",
+        "layout_image_dir": "/usr/share/lumora-welcome/layouts",
+        "layout_script": "/usr/bin/lumora-layout",
+        "state_dir": "~/.config/lumora-welcome",
+        "runtime_dir": None,
+        "layout_pending_file": None,
+    },
+    "logos": [
+        "/usr/share/lumora-welcome/lumora-icon.png",
+        "/usr/share/lumora-welcome/logo.svg",
+        "/usr/share/lumora-welcome/logo.png",
+        "/usr/share/pixmaps/lumora-logo.svg",
+    ],
+    "urls": {
+        "flathub": "https://dl.flathub.org/repo/flathub.flatpakrepo",
+        "community": "https://projectlumora.com/blog/",
+    },
+    "commands": {
+        "pgrep": "pgrep",
+        "gnome_shell": "gnome-shell",
+        "dpkg_query": "dpkg-query",
+        "flatpak": "flatpak",
+        "snap": "snap",
+        "lspci": "lspci",
+        "gnome_extensions": "gnome-extensions",
+        "xdg_open": "xdg-open",
+        "gnome_control_center": "gnome-control-center",
+        "gnome_session_quit": "gnome-session-quit",
+        "pkexec": "pkexec",
+        "sh": "sh",
+        "apt_get": "apt-get",
+        "ubuntu_drivers": "ubuntu-drivers",
+    },
+    "system": {
+        "nvidia_pci_vendor": "0x10de",
+        "nvidia_pci_vendor_lspci": "10de:",
+        "nvidia_vendor_dir": "/sys/bus/pci/devices/*/vendor",
+        "proc_stat_shell_field": 19,
+    },
+    "packages": {
+        "wine": "winehq-stable",
+        "ubuntu_drivers_common": "ubuntu-drivers-common",
+    },
+    "desktop": {
+        "settings_panels": ["gnome-appearance-panel", "appearance"],
+        "community_url": "https://projectlumora.com/blog/",
+    },
+    "extensions": {
+        "dock": "dash-to-dock@micxgx.gmail.com",
+        "panel": "dash-to-panel@jderose9.github.com",
+        "arcmenu": "arcmenu@arcmenu.com",
+        "kiwi": "kiwi@kemma",
+        "kiwimenu": "kiwimenu@kemma",
+        "vitals": "Vitals@CoreCoding.com",
+        "emoji": "emoji-copy@felipeftn",
+        "simple": "simplepleasures@somepaulo.github.io",
+        "wobbly": "compiz-windows-effect@hermes83.github.com",
+        "magic": "compiz-alike-magic-lamp-effect@hermes83.github.com",
+    },
 }
+
+
+def deep_merge(base, override):
+    merged = json.loads(json.dumps(base))
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def expand_path(path):
+    return os.path.abspath(os.path.expandvars(os.path.expanduser(path))) if path else ""
+
+
+def load_config():
+    config = json.loads(json.dumps(DEFAULT_CONFIG))
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    config_paths = []
+    override = os.environ.get("LUMORA_WELCOME_CONFIG")
+    if override:
+        config_paths.append(expand_path(override))
+    config_paths.extend([
+        os.path.join(script_dir, "config.json"),
+        "/etc/lumora-welcome/config.json",
+    ])
+    for config_path in dict.fromkeys(config_paths):
+        try:
+            with open(config_path, encoding="utf-8") as f:
+                config = deep_merge(config, json.load(f))
+            break
+        except (OSError, json.JSONDecodeError):
+            continue
+    return config
+
+
+CONFIG = load_config()
+COMMANDS = CONFIG["commands"]
+APP_ID = CONFIG["app_id"]
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def configured_or_sibling(env_name, configured_path, sibling_name):
+    override = os.environ.get(env_name)
+    if override:
+        return expand_path(override)
+    configured = expand_path(configured_path)
+    if os.path.exists(configured):
+        return configured
+    sibling = os.path.join(SCRIPT_DIR, sibling_name)
+    return expand_path(sibling if os.path.exists(sibling) else configured)
+
+
+DATA_FILE = configured_or_sibling("LUMORA_WELCOME_DATA", CONFIG["paths"]["data_file"], "software.json")
+LAYOUT_IMAGE_DIR = configured_or_sibling(
+    "LUMORA_LAYOUT_IMAGE_DIR",
+    CONFIG["paths"]["layout_image_dir"],
+    "layouts",
+)
+LAYOUT_SCRIPT = configured_or_sibling(
+    "LUMORA_LAYOUT_SCRIPT",
+    CONFIG["paths"]["layout_script"],
+    "lumora-layout",
+)
+EXTENSIONS = CONFIG["extensions"]
 OPTIONAL_FEATURES = [
     ("vitals", "Vitals", "Show system usage information in the top bar."),
     ("emoji", "Emoji Picker", "Use Emoji Copy to access and copy emoji."),
     ("wobbly", "Wobbly Windows", "Windows wobble when you move them."),
     ("magic", "Magic Lamp", "Minimized windows are sucked into the dock like a genie lamp."),
 ]
-LAYOUT_SCRIPT = os.environ.get("LUMORA_LAYOUT_SCRIPT", "/usr/bin/lumora-layout")
 LOGO_CANDIDATES = [
-    os.environ.get("LUMORA_WELCOME_LOGO", ""),
-    "/usr/share/lumora-welcome/lumora-icon.png",
-    "/usr/share/lumora-welcome/logo.svg",
-    "/usr/share/lumora-welcome/logo.png",
-    "/usr/share/pixmaps/lumora-logo.svg",
+    expand_path(os.environ.get("LUMORA_WELCOME_LOGO", "")),
+    os.path.join(SCRIPT_DIR, "lumora-icon.png"),
+    os.path.join(SCRIPT_DIR, "logo.png"),
+    *(expand_path(path) for path in CONFIG["logos"]),
 ]
-STATE_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "lumora-welcome")
+state_default = os.environ.get("XDG_CONFIG_HOME", "~/.config")
+STATE_DIR = expand_path(CONFIG["paths"]["state_dir"]) if CONFIG["paths"]["state_dir"] != "~/.config/lumora-welcome" else os.path.join(expand_path(state_default), "lumora-welcome")
 DONE_FILE = os.path.join(STATE_DIR, "done")
-RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR", os.path.expanduser("~/.cache"))
-LAYOUT_PENDING_FILE = os.path.join(RUNTIME_DIR, "lumora-layout-pending")
-FLATHUB_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+RUNTIME_DIR = expand_path(CONFIG["paths"]["runtime_dir"] or os.environ.get("XDG_RUNTIME_DIR", "~/.cache"))
+LAYOUT_PENDING_FILE = expand_path(CONFIG["paths"]["layout_pending_file"]) if CONFIG["paths"]["layout_pending_file"] else os.path.join(RUNTIME_DIR, "lumora-layout-pending")
+FLATHUB_URL = CONFIG["urls"]["flathub"]
+COMMUNITY_URL = CONFIG["urls"]["community"]
 
-ROOT_SCRIPT = r"""
+ROOT_SCRIPT_TEMPLATE = r"""
 export DEBIAN_FRONTEND=noninteractive
 rc=0
 updated=0
@@ -63,30 +177,46 @@ for op in "$@"; do
   arg=${op#*:}
   case "$kind" in
     apt-install)
-      if [ "$updated" = 0 ]; then apt-get update; updated=1; fi
+      if [ "$updated" = 0 ]; then @APT_GET@ update; updated=1; fi
       echo "== Installing: $arg"
-      apt-get install -y $arg || { echo "FAILED: $arg"; rc=1; } ;;
+      @APT_GET@ install -y $arg || { echo "FAILED: $arg"; rc=1; } ;;
     driver-install)
-      if ! command -v ubuntu-drivers >/dev/null 2>&1; then
+      if ! command -v @UBUNTU_DRIVERS@ >/dev/null 2>&1; then
         echo "Installing Ubuntu driver detection support..."
-        apt-get update && apt-get install -y ubuntu-drivers-common || { echo "Could not install ubuntu-drivers-common"; exit 1; }
+        @APT_GET@ update && @APT_GET@ install -y @UBUNTU_DRIVERS_COMMON@ || { echo "Could not install Ubuntu driver support"; exit 1; }
       fi
-      apt-get update || { echo "Package list update failed"; exit 1; }
+      @APT_GET@ update || { echo "Package list update failed"; exit 1; }
       echo "== Installing the recommended proprietary graphics driver"
-      ubuntu-drivers install || { echo "NVIDIA/graphics driver installation failed"; rc=1; } ;;
+      @UBUNTU_DRIVERS@ install || { echo "NVIDIA/graphics driver installation failed"; rc=1; } ;;
     apt-remove)
       echo "== Removing: $arg"
-      apt-get remove -y $arg || { echo "FAILED: $arg"; rc=1; } ;;
+      @APT_GET@ remove -y $arg || { echo "FAILED: $arg"; rc=1; } ;;
     snap-install)
       echo "== Installing snap: $arg"
-      snap install $arg || { echo "FAILED: $arg"; rc=1; } ;;
+      @SNAP@ install $arg || { echo "FAILED: $arg"; rc=1; } ;;
     snap-remove)
       echo "== Removing snap: $arg"
-      snap remove $arg || { echo "FAILED: $arg"; rc=1; } ;;
+      @SNAP@ remove $arg || { echo "FAILED: $arg"; rc=1; } ;;
   esac
 done
 exit $rc
 """
+
+
+def build_root_script():
+    replacements = {
+        "@APT_GET@": COMMANDS["apt_get"],
+        "@UBUNTU_DRIVERS@": COMMANDS["ubuntu_drivers"],
+        "@UBUNTU_DRIVERS_COMMON@": CONFIG["packages"]["ubuntu_drivers_common"],
+        "@SNAP@": COMMANDS["snap"],
+    }
+    script = ROOT_SCRIPT_TEMPLATE
+    for placeholder, value in replacements.items():
+        script = script.replace(placeholder, value)
+    return script
+
+
+ROOT_SCRIPT = build_root_script()
 
 
 def mark_done():
@@ -106,10 +236,14 @@ def out(cmd):
 def session_key():
     parts = [os.environ.get("XDG_SESSION_ID", "")]
     try:
-        pids = out(["pgrep", "-u", str(os.getuid()), "-x", "gnome-shell"]).split()
+        pids = out([
+            COMMANDS["pgrep"], "-u", str(os.getuid()), "-x",
+            COMMANDS["gnome_shell"],
+        ]).split()
         if pids:
             with open(f"/proc/{pids[0]}/stat", encoding="utf-8") as f:
-                parts.append(f.read().rsplit(")", 1)[1].split()[19])
+                shell_field = CONFIG["system"]["proc_stat_shell_field"]
+                parts.append(f.read().rsplit(")", 1)[1].split()[shell_field])
     except (OSError, IndexError):
         pass
     return ":".join(parts) if any(parts) else ""
@@ -145,14 +279,14 @@ def set_pending_layout(name):
 
 def gather_state():
     apt, flat, snap = set(), set(), set()
-    for line in out(["dpkg-query", "-W", "-f=${Package}\t${Status}\n"]).splitlines():
+    for line in out([COMMANDS["dpkg_query"], "-W", "-f=${Package}\t${Status}\n"]).splitlines():
         name, _, status = line.partition("\t")
         if status.endswith("installed") and "not-installed" not in status:
             apt.add(name)
-    for line in out(["flatpak", "list", "--app", "--columns=application"]).splitlines():
+    for line in out([COMMANDS["flatpak"], "list", "--app", "--columns=application"]).splitlines():
         if line.strip():
             flat.add(line.strip())
-    for line in out(["snap", "list"]).splitlines()[1:]:
+    for line in out([COMMANDS["snap"], "list"]).splitlines()[1:]:
         if line.strip():
             snap.add(line.split()[0])
     return {"apt": apt, "flatpak": flat, "snap": snap}
@@ -469,7 +603,7 @@ class LumoraWindow(QMainWindow):
         elif action == "theme":
             self.launch_settings()
         elif action == "community":
-            self.open_url("https://projectlumora.com/blog/")
+            self.open_url(COMMUNITY_URL)
         else:
             pages = {
                 "intro": ("Welcome to Lumora", "Lumora is your desktop, designed to be comfortable, useful, and yours."),
@@ -480,23 +614,25 @@ class LumoraWindow(QMainWindow):
             QMessageBox.information(self, title, message)
 
     def open_url(self, url):
-        subprocess.Popen(["xdg-open", url])
+        subprocess.Popen([COMMANDS["xdg_open"], url])
 
     def launch_settings(self):
-        for panel in ("gnome-appearance-panel", "appearance"):
-            if shutil.which("gnome-control-center"):
-                subprocess.Popen(["gnome-control-center", panel])
+        for panel in CONFIG["desktop"]["settings_panels"]:
+            if shutil.which(COMMANDS["gnome_control_center"]):
+                subprocess.Popen([COMMANDS["gnome_control_center"], panel])
                 return
         QMessageBox.warning(self, "Settings unavailable", "GNOME Settings could not be found on this system.")
 
     def detect_nvidia(self):
-        for path in glob.glob("/sys/bus/pci/devices/*/vendor"):
+        for path in glob.glob(CONFIG["system"]["nvidia_vendor_dir"]):
             try:
-                if Path(path).read_text().strip().lower() == "0x10de":
+                if Path(path).read_text().strip().lower() == CONFIG["system"]["nvidia_pci_vendor"]:
                     return True
             except OSError:
                 pass
-        return "10de:" in out(["lspci", "-nn"]).lower()
+        return CONFIG["system"]["nvidia_pci_vendor_lspci"] in out([
+            COMMANDS["lspci"], "-nn",
+        ]).lower()
 
     def build_tutorial(self):
         page, layout = self.page_title("Explore your Lumora desktop", "A quick tour of the essentials.")
@@ -590,12 +726,19 @@ class LumoraWindow(QMainWindow):
 
     def set_extension(self, uuid, enabled):
         action = "enable" if enabled else "disable"
-        r = subprocess.run(["gnome-extensions", action, uuid], capture_output=True, text=True, timeout=20)
+        r = subprocess.run(
+            [COMMANDS["gnome_extensions"], action, uuid],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
         if r.returncode != 0:
             raise RuntimeError((r.stderr or r.stdout).strip() or f"Could not {action} {uuid}")
 
     def extension_enabled(self, uuid):
-        return uuid in out(["gnome-extensions", "list", "--enabled"]).splitlines()
+        return uuid in out([
+            COMMANDS["gnome_extensions"], "list", "--enabled",
+        ]).splitlines()
 
     def build_layouts(self):
         page, layout = self.page_title("Desktop Layouts", "Choose the desktop arrangement you want to use.")
@@ -695,7 +838,9 @@ class LumoraWindow(QMainWindow):
             f"{pending} layout selected. Log out and back in to finish." if pending else "")
 
     def log_out(self):
-        subprocess.Popen(["gnome-session-quit", "--logout", "--no-prompt"])
+        subprocess.Popen([
+            COMMANDS["gnome_session_quit"], "--logout", "--no-prompt",
+        ])
 
     def build_optional_features(self):
         page, layout = self.page_title("Optional Features",
@@ -716,7 +861,9 @@ class LumoraWindow(QMainWindow):
     def refresh_optional_features(self):
         if not hasattr(self, "optional_checks"):
             return
-        enabled = set(out(["gnome-extensions", "list", "--enabled"]).splitlines())
+        enabled = set(out([
+            COMMANDS["gnome_extensions"], "list", "--enabled",
+        ]).splitlines())
         for key, check in self.optional_checks.items():
             check.blockSignals(True)
             check.setChecked(EXTENSIONS[key] in enabled)
@@ -747,19 +894,20 @@ class LumoraWindow(QMainWindow):
     def refresh_wine_status(self):
         if not hasattr(self, "wine_check"):
             return
-        installed = "winehq-stable" in self.state["apt"]
+        installed = CONFIG["packages"]["wine"] in self.state["apt"]
         self.wine_check.blockSignals(True)
         self.wine_check.setChecked(installed)
         self.wine_check.blockSignals(False)
         self.wine_status.setText("Wine Stable is installed." if installed else "Install Wine Stable from your configured WineHQ repository.")
 
     def on_wine_toggled(self, installing):
-        installed = "winehq-stable" in self.state["apt"]
+        wine_package = CONFIG["packages"]["wine"]
+        installed = wine_package in self.state["apt"]
         if installing == installed:
             return
         heading = "Install Wine support?" if installing else "Uninstall Wine support?"
-        body = ("Lumora will install winehq-stable. Administrator approval and an internet connection are required."
-                if installing else "Lumora will remove the winehq-stable package.")
+        body = (f"Lumora will install {wine_package}. Administrator approval and an internet connection are required."
+                if installing else f"Lumora will remove the {wine_package} package.")
         answer = QMessageBox.question(self, heading, body,
                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
         if answer != QMessageBox.StandardButton.Yes:
@@ -767,9 +915,12 @@ class LumoraWindow(QMainWindow):
             self.wine_check.setChecked(not installing)
             self.wine_check.blockSignals(False)
             return
-        operation = "apt-install:winehq-stable" if installing else "apt-remove:winehq-stable"
+        operation = f"{'apt-install' if installing else 'apt-remove'}:{wine_package}"
         self.task_kind = "wine" if installing else "wine-remove"
-        self.start_shell(["pkexec", "sh", "-c", ROOT_SCRIPT, "sh", operation],
+        self.start_shell([
+            COMMANDS["pkexec"], COMMANDS["sh"], "-c", ROOT_SCRIPT,
+            COMMANDS["sh"], operation,
+        ],
                          self.task_kind)
 
     def on_install_nvidia(self):
@@ -778,7 +929,10 @@ class LumoraWindow(QMainWindow):
                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
         if answer == QMessageBox.StandardButton.Yes:
             self.task_kind = "driver"
-            self.start_shell(["pkexec", "sh", "-c", ROOT_SCRIPT, "sh", "driver-install"],
+            self.start_shell([
+                COMMANDS["pkexec"], COMMANDS["sh"], "-c", ROOT_SCRIPT,
+                COMMANDS["sh"], "driver-install",
+            ],
                              "driver")
 
     def build_software(self):
@@ -948,15 +1102,27 @@ class LumoraWindow(QMainWindow):
             else:
                 flat_remove.append(item)
         if root_ops:
-            operations.append(["pkexec", "sh", "-c", ROOT_SCRIPT, "sh", *root_ops])
+            operations.append([
+                COMMANDS["pkexec"], COMMANDS["sh"], "-c", ROOT_SCRIPT,
+                COMMANDS["sh"], *root_ops,
+            ])
         if flat_install or flat_remove:
-            if shutil.which("flatpak"):
+            if shutil.which(COMMANDS["flatpak"]):
                 if flat_install:
-                    operations.append(["flatpak", "remote-add", "--if-not-exists", "flathub", FLATHUB_URL])
+                    operations.append([
+                        COMMANDS["flatpak"], "remote-add", "--if-not-exists",
+                        "flathub", FLATHUB_URL,
+                    ])
                 for item in flat_install:
-                    operations.append(["flatpak", "install", "-y", "--noninteractive", "flathub", item["id"]])
+                    operations.append([
+                        COMMANDS["flatpak"], "install", "-y", "--noninteractive",
+                        "flathub", item["id"],
+                    ])
                 for item in flat_remove:
-                    operations.append(["flatpak", "uninstall", "-y", "--noninteractive", item["id"]])
+                    operations.append([
+                        COMMANDS["flatpak"], "uninstall", "-y", "--noninteractive",
+                        item["id"],
+                    ])
 
         worker = ShellWorker(self, "software", operations)
         worker.signals.log.connect(self.append_log)
@@ -977,7 +1143,7 @@ class LumoraWindow(QMainWindow):
             elif self.task_kind == "wine":
                 message = "Wine Stable has been installed."
             elif self.task_kind == "wine-remove":
-                message = "The winehq-stable package has been removed."
+                message = f"The {CONFIG['packages']['wine']} package has been removed."
             else:
                 message = "Your setup has been completed."
             QMessageBox.information(self, "You're all set", message)
@@ -985,7 +1151,7 @@ class LumoraWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
-    app.setApplicationName("Lumora Welcome")
+    app.setApplicationName(APP_ID)
     app.setApplicationDisplayName("Lumora Welcome")
     first_run = "--first-run" in sys.argv
     if first_run and os.path.exists(DONE_FILE):

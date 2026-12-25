@@ -14,6 +14,7 @@ apt-get install -y python3-pyside6.qtwidgets flatpak policykit-1 2>/dev/null \
 install -Dm755 "$here/lumora-welcome" /usr/bin/lumora-welcome
 install -Dm755 "$here/lumora-layout" /usr/bin/lumora-layout
 install -Dm644 "$here/software.json" /usr/share/lumora-welcome/software.json
+install -Dm644 "$here/config.json" /etc/lumora-welcome/config.json
 # Lumora leaf mark used in the Welcome main menu.
 if [ -f "$here/logo.png" ]; then
   install -Dm644 "$here/logo.png" /usr/share/lumora-welcome/logo.png

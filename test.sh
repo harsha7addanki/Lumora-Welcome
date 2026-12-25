@@ -2,6 +2,7 @@
 set -eu
 python3 -m py_compile ./lumora-welcome
 python3 -m json.tool ./software.json >/dev/null
+python3 -m json.tool ./config.json >/dev/null
 sh -n ./install.sh
 sh -n ./lumora-layout
 python3 - <<'PY'
@@ -14,8 +15,8 @@ wine = [item for item in apps if item['name'] == 'Wine (Stable)']
 assert len(wine) == 1 and wine[0]['type'] == 'apt'
 assert wine[0]['packages'] == ['winehq-stable']
 source = Path('./lumora-welcome').read_text(encoding='utf-8')
-assert 'apt-install:winehq-stable' in source
-assert 'apt-remove:winehq-stable' in source
+assert 'CONFIG["packages"]["wine"]' in source
+assert 'apt-install' in source and 'apt-remove' in source
 assert 'wine-remove' in source
 assert '("Software", "software")' in source
 assert 'self.autostart_check' not in source
@@ -28,7 +29,7 @@ assert 'Lumora)    WANT="$DOCK"' in layout
 assert 'sleep 2' in layout and 'for e in $WANT $SIMPLE' in layout
 assert 'vitals' not in layout.lower() and 'wobbly' not in layout.lower()
 assert 'LAYOUT_SCRIPT' in source
-assert 'gnome-session-quit' in source
+assert 'gnome_session_quit' in source
 assert 'def session_key' in source and 'LAYOUT_PENDING_FILE' in source and 'refresh_layout_buttons' in source
 logo = Path('./lumora-icon.png')
 icon = Path('./app-icon.png')
