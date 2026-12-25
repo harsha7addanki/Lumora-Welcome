@@ -17,9 +17,9 @@ source = Path('./lumora-welcome').read_text(encoding='utf-8')
 assert 'apt-install:winehq-stable' in source
 assert 'apt-remove:winehq-stable' in source
 assert 'wine-remove' in source
-assert '("Software", "applications-other-symbolic", "software")' in source
+assert '("Software", "software")' in source
 assert 'self.autostart_check' not in source
-assert 'if self.first_run and os.path.exists(DONE_FILE)' in source
+assert 'if first_run and os.path.exists(DONE_FILE)' in source
 assert 'is_live_session' not in source
 layout = Path('./lumora-layout').read_text()
 assert 'Cupertino) WANT="$DOCK $KIWI $KIWIMENU"' in layout

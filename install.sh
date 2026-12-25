@@ -8,8 +8,8 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 here=$(dirname "$0")
 
-apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 flatpak policykit-1 2>/dev/null \
-  || apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 flatpak polkitd pkexec
+apt-get install -y python3-pyside6.qtwidgets flatpak policykit-1 2>/dev/null \
+  || apt-get install -y python3-pyside6.qtwidgets flatpak polkitd pkexec
 
 install -Dm755 "$here/lumora-welcome" /usr/bin/lumora-welcome
 install -Dm755 "$here/lumora-layout" /usr/bin/lumora-layout
