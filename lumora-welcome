@@ -41,15 +41,11 @@ DEFAULT_CONFIG = {
     },
     "commands": {
         "pgrep": "pgrep",
-        "gnome_shell": "gnome-shell",
         "dpkg_query": "dpkg-query",
         "flatpak": "flatpak",
         "snap": "snap",
         "lspci": "lspci",
-        "gnome_extensions": "gnome-extensions",
         "xdg_open": "xdg-open",
-        "gnome_control_center": "gnome-control-center",
-        "gnome_session_quit": "gnome-session-quit",
         "pkexec": "pkexec",
         "sh": "sh",
         "apt_get": "apt-get",
@@ -66,20 +62,28 @@ DEFAULT_CONFIG = {
         "ubuntu_drivers_common": "ubuntu-drivers-common",
     },
     "desktop": {
-        "settings_panels": ["gnome-appearance-panel", "appearance"],
-        "community_url": "https://projectlumora.com/blog/",
+        "shell_processes": ["plasmashell", "cinnamon", "xfce4-session"],
+        "settings_commands": [
+            ["systemsettings"],
+            ["cinnamon-settings"]
+        ],
+        "session_logout_commands": [
+            ["qdbus6", "org.kde.Shutdown", "/Shutdown", "logout"],
+            ["cinnamon-session-quit", "--logout", "--no-prompt"]
+        ],
+        "extension_manager": None
     },
     "extensions": {
-        "dock": "dash-to-dock@micxgx.gmail.com",
-        "panel": "dash-to-panel@jderose9.github.com",
-        "arcmenu": "arcmenu@arcmenu.com",
-        "kiwi": "kiwi@kemma",
-        "kiwimenu": "kiwimenu@kemma",
-        "vitals": "Vitals@CoreCoding.com",
-        "emoji": "emoji-copy@felipeftn",
-        "simple": "simplepleasures@somepaulo.github.io",
-        "wobbly": "compiz-windows-effect@hermes83.github.com",
-        "magic": "compiz-alike-magic-lamp-effect@hermes83.github.com",
+        "dock": None,
+        "panel": None,
+        "arcmenu": None,
+        "kiwi": None,
+        "kiwimenu": None,
+        "vitals": None,
+        "emoji": None,
+        "simple": None,
+        "wobbly": None,
+        "magic": None,
     },
 }
 
@@ -236,14 +240,16 @@ def out(cmd):
 def session_key():
     parts = [os.environ.get("XDG_SESSION_ID", "")]
     try:
-        pids = out([
-            COMMANDS["pgrep"], "-u", str(os.getuid()), "-x",
-            COMMANDS["gnome_shell"],
-        ]).split()
-        if pids:
-            with open(f"/proc/{pids[0]}/stat", encoding="utf-8") as f:
-                shell_field = CONFIG["system"]["proc_stat_shell_field"]
-                parts.append(f.read().rsplit(")", 1)[1].split()[shell_field])
+        for shell_process in CONFIG["desktop"]["shell_processes"]:
+            pids = out([
+                COMMANDS["pgrep"], "-u", str(os.getuid()), "-x",
+                shell_process,
+            ]).split()
+            if pids:
+                with open(f"/proc/{pids[0]}/stat", encoding="utf-8") as f:
+                    shell_field = CONFIG["system"]["proc_stat_shell_field"]
+                    parts.append(f.read().rsplit(")", 1)[1].split()[shell_field])
+                break
     except (OSError, IndexError):
         pass
     return ":".join(parts) if any(parts) else ""
@@ -277,29 +283,170 @@ def set_pending_layout(name):
         pass
 
 
-def gather_state():
-    apt, flat, snap = set(), set(), set()
-    for line in out([COMMANDS["dpkg_query"], "-W", "-f=${Package}\t${Status}\n"]).splitlines():
-        name, _, status = line.partition("\t")
-        if status.endswith("installed") and "not-installed" not in status:
-            apt.add(name)
-    for line in out([COMMANDS["flatpak"], "list", "--app", "--columns=application"]).splitlines():
-        if line.strip():
-            flat.add(line.strip())
-    for line in out([COMMANDS["snap"], "list"]).splitlines()[1:]:
-        if line.strip():
-            snap.add(line.split()[0])
-    return {"apt": apt, "flatpak": flat, "snap": snap}
+class PackageProvider:
+    """Interface implemented by each supported package manager."""
+
+    package_type = ""
+    state_key = ""
+
+    def gather_state(self):
+        raise NotImplementedError
+
+    def is_installed(self, item, state):
+        raise NotImplementedError
+
+    def build_actions(self, item, installing):
+        raise NotImplementedError
 
 
-def is_installed(item, state):
-    if item["type"] == "apt":
-        return item["packages"][0] in state["apt"]
-    if item["type"] == "flatpak":
-        return item["id"] in state["flatpak"]
-    if item["type"] == "snap":
-        return item["snap"] in state["snap"]
-    return False
+class AptPackageProvider(PackageProvider):
+    package_type = "apt"
+    state_key = "apt"
+
+    def __init__(self, commands):
+        self.commands = commands
+
+    def gather_state(self):
+        installed = set()
+        dpkg_format = "-f=${Package}\t${Status}\n"
+        for line in out([
+            self.commands["dpkg_query"], "-W", dpkg_format,
+        ]).splitlines():
+            name, _, status = line.partition("\t")
+            if status.endswith("installed") and "not-installed" not in status:
+                installed.add(name)
+        return installed
+
+    def is_installed(self, item, state):
+        return item["packages"][0] in state
+
+    def build_actions(self, item, installing):
+        action = "apt-install" if installing else "apt-remove"
+        return [{"kind": "privileged", "operation":
+                 f"{action}:{' '.join(item['packages'])}"}]
+
+
+class SnapPackageProvider(PackageProvider):
+    package_type = "snap"
+    state_key = "snap"
+
+    def __init__(self, commands):
+        self.commands = commands
+
+    def gather_state(self):
+        installed = set()
+        for line in out([
+            self.commands["snap"], "list",
+        ]).splitlines()[1:]:
+            if line.strip():
+                installed.add(line.split()[0])
+        return installed
+
+    def is_installed(self, item, state):
+        return item["snap"] in state
+
+    def build_actions(self, item, installing):
+        action = "snap-install" if installing else "snap-remove"
+        return [{"kind": "privileged", "operation": f"{action}:{item['snap']}"}]
+
+
+class FlatpakPackageProvider(PackageProvider):
+    package_type = "flatpak"
+    state_key = "flatpak"
+
+    def __init__(self, commands, flathub_url):
+        self.commands = commands
+        self.flathub_url = flathub_url
+
+    def gather_state(self):
+        installed = set()
+        for line in out([
+            self.commands["flatpak"], "list", "--app", "--columns=application",
+        ]).splitlines():
+            if line.strip():
+                installed.add(line.strip())
+        return installed
+
+    def is_installed(self, item, state):
+        return item["id"] in state
+
+    def build_actions(self, item, installing):
+        if not shutil.which(self.commands["flatpak"]):
+            return [{"kind": "unavailable", "name": "Flatpak apps"}]
+        if installing:
+            return [
+                {"kind": "command", "command": [
+                    self.commands["flatpak"], "remote-add", "--if-not-exists",
+                    "flathub", self.flathub_url,
+                ]},
+                {"kind": "command", "command": [
+                    self.commands["flatpak"], "install", "-y", "--noninteractive",
+                    "flathub", item["id"],
+                ]},
+            ]
+        return [{"kind": "command", "command": [
+            self.commands["flatpak"], "uninstall", "-y", "--noninteractive",
+            item["id"],
+        ]}]
+
+
+class PackageInstallManager:
+    """Registers package providers and builds provider-independent execution plans."""
+
+    def __init__(self, privileged_launcher):
+        self.providers = {}
+        self.privileged_launcher = privileged_launcher
+
+    def register_provider(self, provider):
+        if not isinstance(provider, PackageProvider):
+            raise TypeError("Package provider must implement PackageProvider")
+        self.providers[provider.package_type] = provider
+
+    def provider_for(self, package_type):
+        provider = self.providers.get(package_type)
+        if provider is None:
+            raise ValueError(f"No package provider registered for '{package_type}'")
+        return provider
+
+    def gather_state(self):
+        state = {}
+        for provider in self.providers.values():
+            state[provider.state_key] = provider.gather_state()
+        return state
+
+    def is_installed(self, item, state):
+        provider = self.provider_for(item["type"])
+        return provider.is_installed(item, state[provider.state_key])
+
+    def privileged_operation(self, root_operations):
+        if not root_operations:
+            return None
+        return self.privileged_launcher(root_operations)
+
+    def build_plan(self, to_install, to_remove):
+        actions = []
+        unavailable = []
+        for row in to_install:
+            provider = self.provider_for(row.item["type"])
+            actions.extend(provider.build_actions(row.item, installing=True))
+        for row in to_remove:
+            provider = self.provider_for(row.item["type"])
+            actions.extend(provider.build_actions(row.item, installing=False))
+
+        operations = []
+        root_operations = []
+        for action in actions:
+            if action["kind"] == "privileged":
+                root_operations.append(action["operation"])
+            elif action["kind"] == "command":
+                operations.append(action["command"])
+            elif action["kind"] == "unavailable":
+                unavailable.append(action["name"])
+
+        privileged = self.privileged_operation(root_operations)
+        if privileged:
+            operations.insert(0, privileged)
+        return operations, unavailable
 
 
 def find_logo():
@@ -357,7 +504,18 @@ class LumoraWindow(QMainWindow):
         self.resize(980, 680)
         self.catalog = catalog
         self.first_run = first_run
-        self.state = gather_state()
+        self.package_manager = PackageInstallManager(
+            lambda operations: [
+                COMMANDS["pkexec"], COMMANDS["sh"], "-c", ROOT_SCRIPT,
+                COMMANDS["sh"], *operations,
+            ]
+        )
+        self.package_manager.register_provider(AptPackageProvider(COMMANDS))
+        self.package_manager.register_provider(SnapPackageProvider(COMMANDS))
+        self.package_manager.register_provider(
+            FlatpakPackageProvider(COMMANDS, FLATHUB_URL)
+        )
+        self.state = self.package_manager.gather_state()
         self.rows = []
         self.running = False
         self.task_kind = "software"
@@ -617,11 +775,11 @@ class LumoraWindow(QMainWindow):
         subprocess.Popen([COMMANDS["xdg_open"], url])
 
     def launch_settings(self):
-        for panel in CONFIG["desktop"]["settings_panels"]:
-            if shutil.which(COMMANDS["gnome_control_center"]):
-                subprocess.Popen([COMMANDS["gnome_control_center"], panel])
+        for command in CONFIG["desktop"]["settings_commands"]:
+            if command and shutil.which(command[0]):
+                subprocess.Popen(command)
                 return
-        QMessageBox.warning(self, "Settings unavailable", "GNOME Settings could not be found on this system.")
+        QMessageBox.warning(self, "Settings unavailable", "Desktop settings could not be found on this system.")
 
     def detect_nvidia(self):
         for path in glob.glob(CONFIG["system"]["nvidia_vendor_dir"]):
@@ -637,9 +795,9 @@ class LumoraWindow(QMainWindow):
     def build_tutorial(self):
         page, layout = self.page_title("Explore your Lumora desktop", "A quick tour of the essentials.")
         self.tutorial_steps = [
-            ("Open Activities", "Press the Super key or move your pointer to the Activities corner."),
-            ("Find your applications", "Open the application grid or type an app name in Activities search."),
-            ("Use Quick Settings", "Manage Wi-Fi, Bluetooth, sound, power, and quick controls."),
+            ("Open applications", "Press the application launcher or browse the system menu."),
+            ("Find your applications", "Open the application menu or use the system search."),
+            ("Use system controls", "Manage Wi-Fi, Bluetooth, sound, power, and quick controls."),
             ("Manage your files", "Open Files to browse Home, Downloads, documents, and drives."),
             ("Customize Lumora", "Open Settings to adjust appearance, displays, shortcuts, and accessibility."),
             ("Install more software", "Return to Lumora Welcome Center and choose Software."),
@@ -725,9 +883,12 @@ class LumoraWindow(QMainWindow):
             self.driver_button.setText("Install recommended driver")
 
     def set_extension(self, uuid, enabled):
+        extension_manager = CONFIG["desktop"]["extension_manager"]
+        if not extension_manager:
+            raise RuntimeError("Desktop extension management is not configured")
         action = "enable" if enabled else "disable"
         r = subprocess.run(
-            [COMMANDS["gnome_extensions"], action, uuid],
+            [extension_manager, action, uuid],
             capture_output=True,
             text=True,
             timeout=20,
@@ -736,8 +897,11 @@ class LumoraWindow(QMainWindow):
             raise RuntimeError((r.stderr or r.stdout).strip() or f"Could not {action} {uuid}")
 
     def extension_enabled(self, uuid):
+        extension_manager = CONFIG["desktop"]["extension_manager"]
+        if not extension_manager:
+            return False
         return uuid in out([
-            COMMANDS["gnome_extensions"], "list", "--enabled",
+            extension_manager, "list", "--enabled",
         ]).splitlines()
 
     def build_layouts(self):
@@ -778,7 +942,7 @@ class LumoraWindow(QMainWindow):
         pending_row.addWidget(self.layout_pending_label)
         pending_row.addWidget(logout)
         layout.addLayout(pending_row)
-        note = QLabel("Switching layouts resets the dock, panel and menu extensions, then applies the selected layout.")
+        note = QLabel("The configured desktop layout provider applies the selected layout.")
         note.setWordWrap(True)
         layout.addWidget(note)
         layout.addStretch()
@@ -838,9 +1002,12 @@ class LumoraWindow(QMainWindow):
             f"{pending} layout selected. Log out and back in to finish." if pending else "")
 
     def log_out(self):
-        subprocess.Popen([
-            COMMANDS["gnome_session_quit"], "--logout", "--no-prompt",
-        ])
+        for command in CONFIG["desktop"]["session_logout_commands"]:
+            if command and shutil.which(command[0]):
+                subprocess.Popen(command)
+                return
+        QMessageBox.warning(self, "Log out unavailable",
+                            "Automatic log out is not configured for this desktop.")
 
     def build_optional_features(self):
         page, layout = self.page_title("Optional Features",
@@ -853,7 +1020,7 @@ class LumoraWindow(QMainWindow):
             layout.addWidget(check)
             layout.addWidget(QLabel(description))
             self.optional_checks[key] = check
-        layout.addWidget(QLabel("Simple Pleasures is always kept enabled."))
+        layout.addWidget(QLabel("Optional desktop features depend on the configured desktop provider."))
         layout.addStretch()
         self.refresh_optional_features()
         return page
@@ -861,12 +1028,16 @@ class LumoraWindow(QMainWindow):
     def refresh_optional_features(self):
         if not hasattr(self, "optional_checks"):
             return
-        enabled = set(out([
-            COMMANDS["gnome_extensions"], "list", "--enabled",
-        ]).splitlines())
+        enabled = set()
+        extension_manager = CONFIG["desktop"]["extension_manager"]
+        if extension_manager:
+            enabled = set(out([
+                extension_manager, "list", "--enabled",
+            ]).splitlines())
         for key, check in self.optional_checks.items():
             check.blockSignals(True)
-            check.setChecked(EXTENSIONS[key] in enabled)
+            check.setEnabled(bool(extension_manager))
+            check.setChecked(bool(EXTENSIONS.get(key)) and EXTENSIONS[key] in enabled)
             check.blockSignals(False)
 
     def on_optional_toggled(self, key, enabled):
@@ -917,11 +1088,8 @@ class LumoraWindow(QMainWindow):
             return
         operation = f"{'apt-install' if installing else 'apt-remove'}:{wine_package}"
         self.task_kind = "wine" if installing else "wine-remove"
-        self.start_shell([
-            COMMANDS["pkexec"], COMMANDS["sh"], "-c", ROOT_SCRIPT,
-            COMMANDS["sh"], operation,
-        ],
-                         self.task_kind)
+        command = self.package_manager.privileged_operation([operation])
+        self.start_shell(command, self.task_kind)
 
     def on_install_nvidia(self):
         answer = QMessageBox.question(self, "Install NVIDIA driver?",
@@ -929,11 +1097,8 @@ class LumoraWindow(QMainWindow):
                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
         if answer == QMessageBox.StandardButton.Yes:
             self.task_kind = "driver"
-            self.start_shell([
-                COMMANDS["pkexec"], COMMANDS["sh"], "-c", ROOT_SCRIPT,
-                COMMANDS["sh"], "driver-install",
-            ],
-                             "driver")
+            command = self.package_manager.privileged_operation(["driver-install"])
+            self.start_shell(command, "driver")
 
     def build_software(self):
         page = QWidget()
@@ -978,7 +1143,7 @@ class LumoraWindow(QMainWindow):
             cat_label.setStyleSheet("font-size: 14pt; font-weight: 700;")
             content_layout.addWidget(cat_label)
             for item in category.get("items", []):
-                installed = is_installed(item, self.state)
+                installed = self.package_manager.is_installed(item, self.state)
                 check = QCheckBox(item["name"])
                 check.setChecked(installed)
                 base = item.get("description", "")
@@ -1082,51 +1247,12 @@ class LumoraWindow(QMainWindow):
         self.progress_bar.show()
         self.done_button.hide()
         self.log_view.clear()
-        operations = []
-        root_ops = []
-        flat_install, flat_remove = [], []
-        for row in to_install:
-            item = row.item
-            if item["type"] == "apt":
-                root_ops.append("apt-install:" + " ".join(item["packages"]))
-            elif item["type"] == "snap":
-                root_ops.append("snap-install:" + item["snap"])
-            else:
-                flat_install.append(item)
-        for row in to_remove:
-            item = row.item
-            if item["type"] == "apt":
-                root_ops.append("apt-remove:" + " ".join(item["packages"]))
-            elif item["type"] == "snap":
-                root_ops.append("snap-remove:" + item["snap"])
-            else:
-                flat_remove.append(item)
-        if root_ops:
-            operations.append([
-                COMMANDS["pkexec"], COMMANDS["sh"], "-c", ROOT_SCRIPT,
-                COMMANDS["sh"], *root_ops,
-            ])
-        if flat_install or flat_remove:
-            if shutil.which(COMMANDS["flatpak"]):
-                if flat_install:
-                    operations.append([
-                        COMMANDS["flatpak"], "remote-add", "--if-not-exists",
-                        "flathub", FLATHUB_URL,
-                    ])
-                for item in flat_install:
-                    operations.append([
-                        COMMANDS["flatpak"], "install", "-y", "--noninteractive",
-                        "flathub", item["id"],
-                    ])
-                for item in flat_remove:
-                    operations.append([
-                        COMMANDS["flatpak"], "uninstall", "-y", "--noninteractive",
-                        item["id"],
-                    ])
-
+        operations, unavailable = self.package_manager.build_plan(to_install, to_remove)
         worker = ShellWorker(self, "software", operations)
         worker.signals.log.connect(self.append_log)
-        worker.signals.finished.connect(lambda failures: self.finished(failures))
+        worker.signals.finished.connect(
+            lambda failures: self.finished(failures + unavailable)
+        )
         threading.Thread(target=worker.run, daemon=True).start()
 
     def finished(self, failures):

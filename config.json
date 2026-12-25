@@ -20,15 +20,11 @@
   },
   "commands": {
     "pgrep": "pgrep",
-    "gnome_shell": "gnome-shell",
     "dpkg_query": "dpkg-query",
     "flatpak": "flatpak",
     "snap": "snap",
     "lspci": "lspci",
-    "gnome_extensions": "gnome-extensions",
     "xdg_open": "xdg-open",
-    "gnome_control_center": "gnome-control-center",
-    "gnome_session_quit": "gnome-session-quit",
     "pkexec": "pkexec",
     "sh": "sh",
     "apt_get": "apt-get",
@@ -45,18 +41,16 @@
     "ubuntu_drivers_common": "ubuntu-drivers-common"
   },
   "desktop": {
-    "settings_panels": ["gnome-appearance-panel", "appearance"]
+    "shell_processes": ["plasmashell", "cinnamon", "xfce4-session"],
+    "settings_commands": [
+      ["systemsettings"],
+      ["cinnamon-settings"]
+    ],
+    "session_logout_commands": [
+      ["qdbus6", "org.kde.Shutdown", "/Shutdown", "logout"],
+      ["cinnamon-session-quit", "--logout", "--no-prompt"]
+    ],
+    "extension_manager": null
   },
-  "extensions": {
-    "dock": "dash-to-dock@micxgx.gmail.com",
-    "panel": "dash-to-panel@jderose9.github.com",
-    "arcmenu": "arcmenu@arcmenu.com",
-    "kiwi": "kiwi@kemma",
-    "kiwimenu": "kiwimenu@kemma",
-    "vitals": "Vitals@CoreCoding.com",
-    "emoji": "emoji-copy@felipeftn",
-    "simple": "simplepleasures@somepaulo.github.io",
-    "wobbly": "compiz-windows-effect@hermes83.github.com",
-    "magic": "compiz-alike-magic-lamp-effect@hermes83.github.com"
-  }
+  "extensions": {}
 }

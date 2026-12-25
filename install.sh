@@ -39,7 +39,3 @@ for preview in "$here"/layouts/*.png; do
   [ -f "$preview" ] || continue
   install -Dm644 "$preview" "/usr/share/lumora-welcome/layouts/$(basename "$preview")"
 done
-# System extensions must be readable/traversable by the logged-in GNOME user.
-if [ -d /usr/share/gnome-shell/extensions ]; then
-  chmod -R a+rX /usr/share/gnome-shell/extensions
-fi

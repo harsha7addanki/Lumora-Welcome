@@ -1,32 +1,16 @@
 #!/bin/sh
 # Usage: lumora-layout Lumora|Cupertino|Redmond
-# Clean reset-and-apply of the desktop layout. Run as the desktop user (not root).
-DOCK=dash-to-dock@micxgx.gmail.com
-PANEL=dash-to-panel@jderose9.github.com
-ARCMENU=arcmenu@arcmenu.com
-KIWI=kiwi@kemma
-KIWIMENU=kiwimenu@kemma
-SIMPLE=simplepleasures@somepaulo.github.io
+# The desktop layout provider is supplied by configuration and run as the desktop user.
+set -eu
+
+if [ -z "${LUMORA_LAYOUT_PROVIDER:-}" ]; then
+  echo "Desktop layout provider is not configured" >&2
+  exit 2
+fi
 
 case "$1" in
-  Lumora)    WANT="$DOCK" ;;
-  Cupertino) WANT="$DOCK $KIWI $KIWIMENU" ;;
-  Redmond)   WANT="$PANEL $ARCMENU" ;;
+  Lumora|Cupertino|Redmond) ;;
   *) echo "Unknown layout: $1" >&2; exit 2 ;;
 esac
 
-rc=0
-echo "== Disabling layout extensions"
-for e in $DOCK $PANEL $ARCMENU $KIWI $KIWIMENU; do
-  echo "gnome-extensions disable $e"
-  gnome-extensions disable "$e" || true
-done
-
-sleep 2
-
-echo "== Enabling $1 layout"
-for e in $WANT $SIMPLE; do
-  echo "gnome-extensions enable $e"
-  gnome-extensions enable "$e" || { echo "FAILED: $e"; rc=1; }
-done
-exit $rc
+"$LUMORA_LAYOUT_PROVIDER" "$1"

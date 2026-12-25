@@ -339,14 +339,6 @@
       "name": "System and Utilities",
       "items": [
         {
-          "name": "GNOME Tweaks",
-          "description": "Extra desktop settings",
-          "type": "apt",
-          "packages": [
-            "gnome-tweaks"
-          ]
-        },
-        {
           "name": "Flatseal",
           "description": "Manage Flatpak app permissions",
           "type": "flatpak",
